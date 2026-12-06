@@ -73,6 +73,11 @@ class SystemDiagnosticsActivity : AppCompatActivity() {
             append("Wake word: NEXO")
             append("\nMotor: ").append(wake.displayName)
             append("\nModo: ").append(if (wake.local) "Local" else "Compatibilidad")
+            NexoVoiceTrace.lastSample?.let { sample ->
+                append("\nÚltima respuesta de voz · ").append(sample.surface)
+                append("\nDesde el fin detectado del habla: ").append(sample.finalizedAfterEndMs).append(" ms")
+                append(if (sample.local) " · Android sin conexión" else " · Android compatible")
+            }
 
             append("\n\nRELEASE CANDIDATE\n")
             append(rc.headline)

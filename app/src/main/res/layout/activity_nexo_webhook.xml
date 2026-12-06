@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/nexo_bg"
+    android:fillViewport="true">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="@dimen/nexo_page_padding">
+        <TextView
+            style="@style/Nexo.Text.SectionAccent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="CONEXIÓN OPCIONAL" />
+        <TextView
+            style="@style/Nexo.Text.H1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Home Assistant" />
+        <TextView
+            style="@style/Nexo.Text.BodyMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Envía un evento manual a una conexión HTTPS compatible. No forma parte de las rutinas, no se programa y no se ejecuta en segundo plano." />
+        <TextView
+            android:id="@+id/nexoWebhookSummary"
+            style="@style/Nexo.Text.Section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/nexoWebhookConfigure"
+            style="@style/Nexo.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Configurar o reemplazar conexión" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/nexoWebhookSend"
+            style="@style/Nexo.Button"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Revisar envío de un evento" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/nexoWebhookClear"
+            style="@style/Nexo.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Quitar conexión" />
+        <TextView
+            android:id="@+id/nexoWebhookStatus"
+            style="@style/Nexo.Text.BodyMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:accessibilityLiveRegion="polite"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

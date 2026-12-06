@@ -524,3 +524,29 @@ No desinstalar RC1 antes de instalar RC2, salvo que una prueba específica de in
 - **P2**: memoria de contexto con privacidad, modos Casa/Trabajo/Kiosco, Automation Hub, integraciones externas, visión avanzada.
 - No marcar capacidades como plenamente terminadas por existencia de código sin QA físico. Mantener seguridad SAFE/CONFIRM/BLOCK y nunca automatizar envío de mensajes o acciones sensibles sin confirmación.
 - Actualizar la documentación y checklist de QA que aún mencionan RC1/RC12 antes de usarlos para aprobar un nuevo release.
+
+## RC20 — Recuperación del proyecto (06-12-2026 · Panamá)
+
+- Base de comparación: RC19 publicada y probada por Eliel, quien reportó reconocimiento a veces lento.
+  La animación y la identidad visual aprobadas se conservan.
+- Candidato **3.0-rc20 / versionCode 36**, desarrollado fuera de la rama estable.
+- [QA de RC20 para la HONOR Pad X9a](NEXO_QA_RC20.md) reemplaza, para este candidato, los datos
+  de versión y el estado de mercado del checklist de RC1. Las secciones de RC1 a RC19 arriba son historia.
+- No confundir mejora del motor de voz Android con un detector dedicado de la palabra de activación:
+  KWS personalizado requiere modelo español redistribuible y las pruebas de [NEXO_WAKE_DECISION.md](NEXO_WAKE_DECISION.md).
+- Kiosco de presentación no equivale a bloquear una tablet administrada. Integraciones remotas deben
+  ser opt-in y autorizadas, nunca se habilitan por abrir el centro de rutinas.
+- Validar en la HONOR real antes de marcar como cerrado el rendimiento, audio/Spotify, reconexión Bluetooth,
+  orientación y TalkBack. Mantener RC19 como referencia de firma e instalación.
+
+Cambios entregados en el candidato:
+
+| Área | Implementado en código | Falta verificar o completar |
+| --- | --- | --- |
+| Voz | Turnos acotados, tocar la cara para hablar en el dashboard, diagnóstico de latencia sin transcripciones, preferencia por español local instalado cuando Android lo verifica. | Rendimiento en HONOR con ruido/BT y detector local dedicado con música activa. |
+| Aplicaciones | Spotify limita botones a la app y al resultado; no afirma que ya suena. WhatsApp pide aclaración cuando hay varios números. | Waze, reproducción real, cambios de interfaz y planes en tablet. |
+| Modos | Modo Carro por dispositivo elegido, Casa/Trabajo con accesos, Kiosco de presentación con salida explícita. | QA física de conexión, reconexión y notificación; políticas MDM para kiosco real no incluidas. |
+| Memoria | Opcional, cifrada y limitada a una app admitida durante 24 horas; consulta y borrado locales. | Contexto conversacional amplio no habilitado. |
+| Rutinas | Editor local, recordatorios sin ejecución y envío manual de un evento HTTPS a Home Assistant. | [QA con un servidor autorizado; webhooks genéricos siguen pendientes](NEXO_AUTOMATION_HUB.md). |
+| Visión | Previsualizar y confirmar el envío a Gemini, con modos de descripción, lectura o identificación. | Cámara, rotación y API de Gemini en la tablet. |
+| Accesibilidad | Diseño apilado para ventanas estrechas o fuente ampliada; estados anunciables. | TalkBack y escalas en pantalla física. |

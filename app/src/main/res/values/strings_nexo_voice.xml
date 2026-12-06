@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nexo_tap_to_talk">Toca a NEXO para dar una orden</string>
+    <string name="nexo_voice_media_protection">Pausa la música para usar la voz sin interrumpir la reproducción.</string>
+    <string name="nexo_voice_paused_hint">Escucha en pausa. Pulsa Reanudar escucha para hablar.</string>
+    <string name="nexo_voice_preparing_microphone">Preparando micrófono…</string>
+</resources>

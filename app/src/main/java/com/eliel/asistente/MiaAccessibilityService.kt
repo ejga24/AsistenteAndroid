@@ -629,49 +629,54 @@ class MiaAccessibilityService : AccessibilityService() {
             "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
             "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
             "spotify_play_query" -> {
-                // Spotify can land on Search, artist results, or the artist page depending
-                // on app version/account. Walk forward until a real Play control is pressed.
-                val alreadyPlayable = clickFirstMatching(
-                    "Reproducir", "Play", "Reproducción aleatoria",
-                    "Reproduccion aleatoria", "Shuffle", "Shuffle play"
-                ) || clickNodeByDescription(
-                    rootInActiveWindow,
-                    listOf("Reproducir", "Play", "Reproducción aleatoria",
-                        "Reproduccion aleatoria", "Shuffle", "Shuffle play")
-                )
-                if (alreadyPlayable) {
-                    true
+                val spotifyPackage = "com.spotify.music"
+                val root = rootInActiveWindow
+                if (root == null || root.packageName?.toString() != spotifyPackage || value.isBlank()) {
+                    false
                 } else {
-                    val selected = clickFirstMatching(value)
-                    if (selected) {
-                        handler.postDelayed({
-                            val played = clickFirstMatching(
-                                "Reproducir", "Play", "Reproducción aleatoria",
-                                "Reproduccion aleatoria", "Shuffle", "Shuffle play"
-                            ) || clickNodeByDescription(
-                                rootInActiveWindow,
-                                listOf("Reproducir", "Play", "Reproducción aleatoria",
-                                    "Reproduccion aleatoria", "Shuffle", "Shuffle play")
-                            )
-                            if (!played) {
-                                // Some Spotify layouts expose the first song title but not
-                                // a labelled Play button; activate the first clickable result.
-                                clickFirstVisibleResult(value)
-                            }
-                        }, 1200)
+                    // A player might already display a Play button for different music.
+                    // Only select a visible exact result, never a generic playback button.
+                    val result = root.findAccessibilityNodeInfosByText(value).firstOrNull {
+                        it.isVisibleToUser && !it.isEditable &&
+                            it.text?.toString()?.trim()?.equals(value.trim(), ignoreCase = true) == true
                     }
-                    selected
+                    val selected = findClickableParent(result)
+                        ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                    if (selected) {
+                        val requestId = pending.optString("id")
+                        handler.postDelayed({
+                            val active = rootInActiveWindow
+                            if (peek(this)?.optString("id") != requestId) return@postDelayed
+                            val activeIsResult = active != null &&
+                                active.packageName?.toString() == spotifyPackage &&
+                                active.findAccessibilityNodeInfosByText(value).any {
+                                    it.isVisibleToUser && !it.isEditable &&
+                                        it.text?.toString()?.trim()?.equals(value.trim(), ignoreCase = true) == true
+                                }
+                            val playPressed = activeIsResult &&
+                                clickNodeByDescription(active, listOf("Reproducir", "Play"))
+                            finishGenericAction(
+                                pending, playPressed,
+                                if (playPressed) "Se pulsó Reproducir; audio no verificado."
+                                else "Se abrió el resultado; no se pudo confirmar reproducción."
+                            )
+                        }, 1100)
+                        return
+                    }
+                    false
                 }
             }
             else -> false
         }
 
-        recordResult(
-            this,
-            pending,
-            success,
+        finishGenericAction(
+            pending, success,
             if (success) "Acción ejecutada." else "No se pudo ejecutar la acción visible."
         )
+    }
+
+    private fun finishGenericAction(pending: JSONObject, success: Boolean, message: String) {
+        recordResult(this, pending, success, message)
         removeHead(this)
         busy = false
         triggerNext()
@@ -700,17 +705,6 @@ class MiaAccessibilityService : AccessibilityService() {
             if (found != null) return found
         }
         return null
-    }
-
-    private fun clickFirstVisibleResult(label: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val matches = root.findAccessibilityNodeInfosByText(label)
-        for (node in matches) {
-            if (!node.isVisibleToUser) continue
-            val clickable = findClickableParent(node)
-            if (clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return true
-        }
-        return false
     }
 
     private fun clickFirstMatching(vararg labels: String): Boolean {

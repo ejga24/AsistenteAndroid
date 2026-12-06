@@ -1,101 +1,144 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@color/nexo_bg"
-    android:padding="@dimen/nexo_page_padding">
+    android:fillViewport="true">
 
-    <TextView
-        style="@style/Nexo.Text.H1"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Vision" />
-
-    <TextView
-        style="@style/Nexo.Text.BodyMuted"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="La cámara se activa solo dentro de este módulo y bajo tu control."
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="16dp" />
+        android:orientation="vertical"
+        android:padding="@dimen/nexo_page_padding">
 
-    <com.google.android.material.card.MaterialCardView
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        app:cardBackgroundColor="@color/nexo_surface"
-        app:cardCornerRadius="@dimen/nexo_card_radius"
-        app:cardElevation="0dp"
-        app:strokeColor="@color/nexo_outline"
-        app:strokeWidth="1dp"
-        android:layout_marginBottom="14dp">
+        <TextView
+            style="@style/Nexo.Text.H1"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Vision" />
 
-        <androidx.camera.view.PreviewView
-            android:id="@+id/visionPreview"
-            android:contentDescription="Vista previa de cámara de NEXO"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            app:scaleType="fillCenter" />
-    </com.google.android.material.card.MaterialCardView>
-
-    <TextView
-        android:id="@+id/visionStateText"
-        android:accessibilityLiveRegion="polite"
-        style="@style/Nexo.Text.Body"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Inicializando Vision…"
-        android:layout_marginBottom="14dp" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/visionResultCard"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:visibility="gone"
-        app:cardBackgroundColor="@color/nexo_surface_alt"
-        app:cardCornerRadius="@dimen/nexo_card_radius"
-        app:cardElevation="0dp"
-        app:strokeColor="@color/nexo_outline"
-        app:strokeWidth="1dp"
-        android:layout_marginBottom="14dp">
-
-        <LinearLayout
+        <TextView
+            style="@style/Nexo.Text.BodyMuted"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="18dp">
+            android:text="Previsualiza la foto y decide si enviarla a Gemini. No se guarda en tu galería ni en la memoria de NEXO."
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="16dp" />
 
-            <TextView
-                style="@style/Nexo.Text.SectionAccent"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="ANÁLISIS" />
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="260dp"
+            app:cardBackgroundColor="@color/nexo_surface"
+            app:cardCornerRadius="@dimen/nexo_card_radius"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/nexo_outline"
+            app:strokeWidth="1dp"
+            android:layout_marginBottom="14dp">
 
-            <TextView
-                android:id="@+id/visionResultText"
-                android:accessibilityLiveRegion="polite"
-                style="@style/Nexo.Text.Body"
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+
+                <androidx.camera.view.PreviewView
+                    android:id="@+id/visionPreview"
+                    android:contentDescription="Vista previa de cámara de NEXO"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:scaleType="fitCenter" />
+
+                <ImageView
+                    android:id="@+id/visionPhoto"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="Captura lista para revisar. Aún no se ha enviado."
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            android:id="@+id/visionStateText"
+            android:accessibilityLiveRegion="polite"
+            style="@style/Nexo.Text.Body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Inicializando Vision…"
+            android:layout_marginBottom="14dp" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/visionResultCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/nexo_surface_alt"
+            app:cardCornerRadius="@dimen/nexo_card_radius"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/nexo_outline"
+            app:strokeWidth="1dp"
+            android:layout_marginBottom="14dp">
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text=""
-                android:layout_marginTop="8dp" />
-        </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+                android:orientation="vertical"
+                android:padding="18dp">
 
-    <com.google.android.material.button.MaterialButton
-        style="@style/Nexo.Button"
-        android:id="@+id/visionCaptureButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Capturar para analizar"
-        android:layout_marginBottom="9dp" />
+                <TextView
+                    style="@style/Nexo.Text.SectionAccent"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="ANÁLISIS" />
 
-    <com.google.android.material.button.MaterialButton
-        style="@style/Nexo.Button.Secondary"
-        android:id="@+id/visionCloseButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Cerrar Vision" />
-</LinearLayout>
+                <TextView
+                    android:id="@+id/visionResultText"
+                    android:accessibilityLiveRegion="polite"
+                    style="@style/Nexo.Text.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:layout_marginTop="8dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.button.MaterialButton
+            style="@style/Nexo.Button"
+            android:id="@+id/visionCaptureButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Capturar foto"
+            android:layout_marginBottom="9dp" />
+
+        <com.google.android.material.button.MaterialButton
+            style="@style/Nexo.Button"
+            android:id="@+id/visionSendButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="9dp"
+            android:text="Enviar foto a Gemini"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            style="@style/Nexo.Button.Secondary"
+            android:id="@+id/visionDiscardButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="9dp"
+            android:text="Descartar sin enviar"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            style="@style/Nexo.Button.Secondary"
+            android:id="@+id/visionModeButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="9dp" />
+
+        <com.google.android.material.button.MaterialButton
+            style="@style/Nexo.Button.Secondary"
+            android:id="@+id/visionCloseButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Cerrar Vision" />
+    </LinearLayout>
+</ScrollView>

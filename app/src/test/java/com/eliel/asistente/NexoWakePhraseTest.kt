@@ -44,4 +44,17 @@ class NexoWakePhraseTest {
         assertEquals("abre Waze", exclamation.command)
     }
 
+    @Test
+    fun rejectsIncidentalMentionsRatherThanAmbiguousAmbientCommands() {
+        assertFalse(NexoWakePhrase.extract("me contaron que Nexo abre spotify").found)
+        assertFalse(NexoWakePhrase.extract("este video menciona a NEXO").found)
+    }
+
+    @Test
+    fun acceptsPanamanianDirectAddressAndPreservesOneShotCommand() {
+        val result = NexoWakePhrase.extract("¡Oye Nexo, abre Waze!")
+        assertTrue(result.found)
+        assertEquals("abre Waze!", result.command)
+    }
+
 }

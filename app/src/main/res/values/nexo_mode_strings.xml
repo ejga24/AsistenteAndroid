@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nexo_modes_title">Modos</string>
+    <string name="nexo_modes_description">Adapta NEXO al momento sin cambiar tus permisos ni ajustes generales.</string>
+    <string name="nexo_mode_status">PERFIL ACTIVO</string>
+    <string name="nexo_mode_current">Modo actual · %1$s</string>
+    <string name="nexo_mode_choose">ELEGIR PERFIL</string>
+    <string name="nexo_mode_normal">Normal · uso general</string>
+    <string name="nexo_mode_car">Carro · pantalla activa y accesos de viaje</string>
+    <string name="nexo_mode_home">Casa · música y video</string>
+    <string name="nexo_mode_work">Trabajo · actividad y diagnóstico</string>
+    <string name="nexo_mode_kiosk">Kiosco · vista de presentación</string>
+    <string name="nexo_mode_hint_normal">Sin accesos de perfil. Puedes cambiar de modo desde esta pantalla.</string>
+    <string name="nexo_mode_hint_car">La pantalla de NEXO se mantiene encendida en este perfil. Waze y Uber se abren solo si tú los eliges.</string>
+    <string name="nexo_mode_hint_home">Tus accesos de música y video están a mano. Al desconectar el Bluetooth del carro, regresas a Casa si el cambio fue automático.</string>
+    <string name="nexo_mode_hint_work">Consulta actividad y diagnóstico. Este perfil no cambia automáticamente al conectar el carro.</string>
+    <string name="nexo_mode_shortcuts">ACCESOS DEL PERFIL</string>
+    <string name="nexo_mode_car_section">BLUETOOTH DEL CARRO</string>
+    <string name="nexo_mode_car_unconfigured">Sin carro configurado. Selecciona un dispositivo ya emparejado para activar el modo al conectarlo.</string>
+    <string name="nexo_mode_car_selected">Carro configurado: %1$s. Solo este dispositivo puede activar el modo.</string>
+    <string name="nexo_mode_car_configure">Elegir Bluetooth del carro</string>
+    <string name="nexo_mode_car_clear">Quitar Bluetooth del carro</string>
+    <string name="nexo_mode_car_permission_title">Permiso de dispositivos cercanos</string>
+    <string name="nexo_mode_car_permission_body">NEXO necesita este permiso para ver el Bluetooth emparejado y detectar la conexión del carro que elijas. Los perfiles manuales siguen disponibles sin ese permiso.</string>
+    <string name="nexo_mode_car_no_devices">No hay dispositivos emparejados disponibles</string>
+    <string name="nexo_mode_car_pair_first">Activa Bluetooth y empareja el carro en Android. Luego vuelve a Modos para seleccionarlo.</string>
+    <string name="nexo_mode_car_select">Selecciona el Bluetooth del carro</string>
+    <string name="nexo_mode_car_reconnect">Se aplicará en la próxima conexión del dispositivo seleccionado.</string>
+    <string name="nexo_mode_open_bluetooth">Abrir Bluetooth</string>
+    <string name="nexo_mode_open_waze">Abrir Waze</string>
+    <string name="nexo_mode_open_uber">Abrir Uber</string>
+    <string name="nexo_mode_open_spotify">Abrir Spotify</string>
+    <string name="nexo_mode_open_youtube">Abrir YouTube</string>
+    <string name="nexo_mode_open_activity">Ver actividad</string>
+    <string name="nexo_mode_open_diagnostics">Ver diagnóstico</string>
+    <string name="nexo_mode_app_unavailable">La aplicación no está instalada o no se puede abrir.</string>
+    <string name="nexo_mode_skill_disabled">Esta capacidad está desactivada en NEXO.</string>
+    <string name="nexo_mode_settings">Abrir ajustes</string>
+    <string name="nexo_mode_save">Guardar</string>
+    <string name="nexo_mode_enter">Entrar</string>
+    <string name="nexo_mode_kiosk_confirm">Muestra el reloj y la identidad de NEXO, sin mostrar el historial. No fija la tablet ni cambia el estado del micrófono. Para volver, toca Salir del kiosco o Atrás.</string>
+    <string name="nexo_mode_kiosk_brand">NEXO</string>
+    <string name="nexo_mode_kiosk_tag">VISTA DE PRESENTACIÓN</string>
+    <string name="nexo_mode_kiosk_exit">Salir del kiosco</string>
+</resources>

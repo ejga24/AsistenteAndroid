@@ -3,257 +3,314 @@ package com.eliel.asistente
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.view.View
 import android.view.WindowManager
-import java.util.Locale
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
-import java.io.File
+import androidx.lifecycle.Lifecycle
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class VisionActivity : AppCompatActivity() {
-
     companion object {
+        // Kept for the existing voice entry points. It no longer authorizes automatic capture or upload.
         const val EXTRA_AUTO_ANALYZE = "nexo_vision_auto_analyze"
+        private const val MAX_IMAGE_EDGE = 1280
     }
 
     private lateinit var previewView: PreviewView
+    private lateinit var photoView: ImageView
     private lateinit var stateText: TextView
     private lateinit var resultText: TextView
-    private lateinit var resultCard: android.view.View
+    private lateinit var resultCard: View
     private lateinit var captureButton: Button
+    private lateinit var sendButton: Button
+    private lateinit var discardButton: Button
+    private lateinit var modeButton: Button
+    private var provider: ProcessCameraProvider? = null
     private var imageCapture: ImageCapture? = null
-    private var autoAnalyzeRequested = false
-    private var autoCaptureTriggered = false
+    private var stagedPhoto: Bitmap? = null
+    private var request: NexoVisionRequest? = null
+    private var selectedMode = NexoVisionPrompt.DESCRIBE
+    private var generation = 0
+    private var speakResults = false
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var pendingSpeech: String? = null
+    private val worker = Executors.newSingleThreadExecutor()
 
-    private val cameraPermission = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            startCamera()
-        } else {
-            stateText.text = "La cámara está desactivada. NEXO solo la usa cuando tú abres Vision."
-            captureButton.isEnabled = false
-        }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!::stateText.isInitialized || isFinishing) return@registerForActivityResult
+        if (granted && usable() && imageCapture == null) startCamera()
+        else if (!granted) stateText.text = "No diste permiso de cámara. Puedes volver a abrir Visión para intentarlo."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-
-        val keyguard = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
-        if (keyguard.isDeviceLocked) {
-            NexoActionLog.add(
-                this,
-                "Vision bloqueada",
-                "El dispositivo estaba bloqueado.",
-                false
-            )
+        if (!isUnlocked()) {
             finish()
             return
         }
-
         setContentView(R.layout.activity_vision)
-        cleanupCapturedFile(latestCaptureFile())
-        autoAnalyzeRequested = intent.getBooleanExtra(EXTRA_AUTO_ANALYZE, false)
-
-        tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val engine = tts
-                if (engine == null) return@TextToSpeech
-                var languageResult = engine.setLanguage(Locale("es", "PA"))
-                if (languageResult == TextToSpeech.LANG_MISSING_DATA ||
-                    languageResult == TextToSpeech.LANG_NOT_SUPPORTED
-                ) {
-                    languageResult = engine.setLanguage(Locale("es"))
-                }
-                ttsReady = languageResult != TextToSpeech.LANG_MISSING_DATA &&
-                    languageResult != TextToSpeech.LANG_NOT_SUPPORTED
-                if (ttsReady) {
-                    pendingSpeech?.let {
-                        pendingSpeech = null
-                        engine.speak(it, TextToSpeech.QUEUE_FLUSH, null, "nexo_vision_result")
-                    }
-                }
-            }
-        }
+        // Remove the temporary file format left by older versions, if present.
+        cacheDir.resolve("nexo_vision_latest.jpg").delete()
+        speakResults = intent.getBooleanExtra(EXTRA_AUTO_ANALYZE, false)
 
         previewView = findViewById(R.id.visionPreview)
+        photoView = findViewById(R.id.visionPhoto)
         stateText = findViewById(R.id.visionStateText)
         resultText = findViewById(R.id.visionResultText)
         resultCard = findViewById(R.id.visionResultCard)
         captureButton = findViewById(R.id.visionCaptureButton)
+        sendButton = findViewById(R.id.visionSendButton)
+        discardButton = findViewById(R.id.visionDiscardButton)
+        modeButton = findViewById(R.id.visionModeButton)
 
-        captureButton.setOnClickListener { captureFrame() }
+        captureButton.setOnClickListener { takePhoto() }
+        sendButton.setOnClickListener { sendPhoto() }
+        discardButton.setOnClickListener {
+            resetPhoto()
+            stateText.text = "Captura descartada. No se envió a Gemini."
+        }
+        modeButton.setOnClickListener {
+            val modes = NexoVisionPrompt.entries
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Tipo de análisis")
+                .setSingleChoiceItems(modes.map { it.label }.toTypedArray(), selectedMode.ordinal) { dialog, index ->
+                    selectedMode = modes[index]
+                    modeButton.text = "Tipo: " + selectedMode.label
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
         findViewById<Button>(R.id.visionCloseButton).setOnClickListener { finish() }
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            startCamera()
-        } else {
-            stateText.text = "NEXO necesita permiso de cámara para Vision."
-            cameraPermission.launch(Manifest.permission.CAMERA)
+        modeButton.text = "Tipo: " + selectedMode.label
+        refreshButtons()
+        if (speakResults) {
+            tts = TextToSpeech(this) { status ->
+                runOnUiThread {
+                    if (status != TextToSpeech.SUCCESS || isFinishing || isDestroyed) return@runOnUiThread
+                    val engine = tts ?: return@runOnUiThread
+                    val languages = listOf(Locale.forLanguageTag("es-PA"), Locale.forLanguageTag("es"))
+                    ttsReady = languages.any { engine.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE }
+                }
+            }
         }
+        if (!hasCameraPermission()) cameraPermission.launch(Manifest.permission.CAMERA)
     }
+
+    override fun onStart() {
+        super.onStart()
+        if (!::captureButton.isInitialized) return
+        if (!isUnlocked()) {
+            finish()
+            return
+        }
+        if (hasCameraPermission()) startCamera()
+    }
+
+    private fun hasCameraPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun isUnlocked(): Boolean =
+        getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false
+
+    private fun usable(): Boolean = !isFinishing && !isDestroyed && isUnlocked() &&
+        lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     private fun startCamera() {
         stateText.text = "Preparando cámara…"
+        val sequence = ++generation
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
+            if (sequence != generation || !usable()) return@addListener
             runCatching {
-                val provider = providerFuture.get()
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
-                imageCapture = ImageCapture.Builder()
+                val cameraProvider = providerFuture.get()
+                provider = cameraProvider
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
-
-                provider.unbindAll()
-                provider.bindToLifecycle(
-                    this,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
-                    preview,
-                    imageCapture
-                )
-                stateText.text = if (autoAnalyzeRequested) {
-                    "Vision lista · preparando análisis…"
-                } else {
-                    "Vision lista · análisis bajo demanda"
-                }
-                NexoActionLog.add(this, "Vision", "Cámara preparada")
-                if (autoAnalyzeRequested && !autoCaptureTriggered) {
-                    autoCaptureTriggered = true
-                    previewView.postDelayed({ captureFrame() }, 650)
-                }
+                cameraProvider.unbindAll()
+                cameraProvider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                imageCapture = capture
+                stateText.text = "Cámara lista. Captura una foto para revisarla antes de enviarla."
+                refreshButtons()
             }.onFailure {
-                stateText.text = "No pude iniciar la cámara."
+                imageCapture = null
+                stateText.text = "No pude iniciar la cámara. Ciérrala en otras apps y vuelve a abrir Visión."
+                refreshButtons()
                 NexoActionLog.add(this, "Vision", "Error al iniciar CameraX", false)
             }
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun speakAnalysisResult(text: String) {
-        if (!autoAnalyzeRequested) return
-        val engine = tts
-        if (ttsReady && engine != null) {
-            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nexo_vision_result")
-        } else {
-            pendingSpeech = text
+    private fun takePhoto() {
+        val capture = imageCapture ?: return
+        if (!usable() || request != null || stagedPhoto != null || !captureButton.isEnabled) return
+        captureButton.isEnabled = false
+        resultCard.visibility = View.GONE
+        resultText.text = ""
+        stateText.text = "Capturando…"
+        val sequence = generation
+        previewView.display?.rotation?.let { capture.targetRotation = it }
+
+        capture.takePicture(ContextCompat.getMainExecutor(this), object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                if (sequence != generation || !usable()) {
+                    image.close()
+                    return
+                }
+                worker.execute {
+                    val photo = runCatching { preparePhoto(image) }.getOrNull()
+                    image.close()
+                    runOnUiThread {
+                        if (sequence != generation || !usable()) {
+                            photo?.recycle()
+                            return@runOnUiThread
+                        }
+                        if (photo == null) {
+                            stateText.text = "No pude preparar la captura."
+                        } else {
+                            stagedPhoto = photo
+                            photoView.setImageBitmap(photo)
+                            photoView.visibility = View.VISIBLE
+                            previewView.visibility = View.INVISIBLE
+                            stateText.text = "Captura en memoria. Aún no se ha enviado."
+                        }
+                        refreshButtons()
+                    }
+                }
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                if (sequence != generation || !usable()) return
+                stateText.text = "No pude capturar la imagen."
+                refreshButtons()
+                NexoActionLog.add(this@VisionActivity, "Vision", "Error de captura CameraX", false)
+            }
+        })
+    }
+
+    private fun preparePhoto(image: ImageProxy): Bitmap {
+        val original = image.toBitmap()
+        val maxEdge = maxOf(original.width, original.height)
+        val scale = if (maxEdge > MAX_IMAGE_EDGE) MAX_IMAGE_EDGE.toFloat() / maxEdge else 1f
+        val rotation = image.imageInfo.rotationDegrees.toFloat()
+        if (scale == 1f && rotation == 0f) return original
+        return try {
+            Bitmap.createBitmap(original, 0, 0, original.width, original.height, Matrix().apply {
+                postScale(scale, scale)
+                postRotate(rotation)
+            }, true).also { if (it !== original) original.recycle() }
+        } catch (error: Throwable) {
+            original.recycle()
+            throw error
         }
     }
 
-    private fun latestCaptureFile(): File =
-        File(cacheDir, "nexo_vision_latest.jpg")
-
-    private fun cleanupCapturedFile(file: File) {
-        runCatching {
-            if (file.exists()) file.delete()
-        }
-    }
-
-    private fun analyzeCapturedFrame(file: File) {
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath)
-        if (bitmap == null) {
-            val message = "No pude preparar la imagen para análisis."
-            stateText.text = message
-            captureButton.isEnabled = true
-            cleanupCapturedFile(file)
-            speakAnalysisResult(message)
-            NexoActionLog.add(this, "Vision", "No pude decodificar la captura temporal", false)
+    private fun sendPhoto() {
+        val photo = stagedPhoto ?: return
+        if (!usable() || request != null) return
+        if (!NexoSecretStore.hasApiKey(this)) {
+            stateText.text = "Configura la clave de Gemini en Intelligence. Esta captura sigue sin enviarse."
             return
         }
-
-        Thread {
-            val result = OpenAIVisionEngine(this).analyze(bitmap)
-            bitmap.recycle()
-
+        val operation = NexoVisionRequest()
+        request = operation
+        stagedPhoto = null
+        photoView.setImageDrawable(null)
+        photoView.visibility = View.GONE
+        previewView.visibility = View.VISIBLE
+        stateText.text = "Enviando y analizando en Gemini…"
+        refreshButtons()
+        val sequence = generation
+        val mode = selectedMode
+        val appContext = applicationContext
+        worker.execute {
+            val result = try {
+                GeminiVisionEngine(appContext).analyze(photo, mode, operation)
+            } finally {
+                photo.recycle()
+            }
             runOnUiThread {
-                if (isFinishing || isDestroyed) {
-                    cleanupCapturedFile(file)
-                    return@runOnUiThread
-                }
-
+                if (sequence != generation || request !== operation || !usable()) return@runOnUiThread
+                request = null
                 result.onSuccess {
-                    NexoRuntimeState.clearIssue(this, "Vision")
-                    resultCard.visibility = android.view.View.VISIBLE
                     resultText.text = it.summary
-                    stateText.text = "Análisis completado. La captura temporal fue eliminada."
-                    captureButton.isEnabled = true
-                    speakAnalysisResult(it.summary)
-                    cleanupCapturedFile(file)
-                    NexoActionLog.add(this, "Vision", "Análisis completado y captura temporal eliminada")
+                    resultCard.visibility = View.VISIBLE
+                    stateText.text = "Análisis completado. NEXO no guardó la captura ni el resultado."
+                    if (ttsReady) tts?.speak(it.summary, TextToSpeech.QUEUE_FLUSH, null, "nexo_vision_result")
+                    NexoRuntimeState.clearIssue(this, "Vision")
+                    NexoActionLog.add(this, "Vision", "Análisis en Gemini completado")
                 }.onFailure {
                     val guidance = NexoRecoveryPolicy.fromThrowable("Vision", it)
-                    NexoRuntimeState.markIssue(this, "Vision", guidance.logMessage)
-                    resultCard.visibility = android.view.View.GONE
                     stateText.text = guidance.userMessage
-                    captureButton.isEnabled = true
-                    speakAnalysisResult(guidance.userMessage)
-                    cleanupCapturedFile(file)
-                    NexoActionLog.add(this, "Vision", guidance.logMessage, false)
+                    NexoRuntimeState.markIssue(this, "Vision", "No se completó el análisis")
+                    NexoActionLog.add(this, "Vision", "No se completó el análisis", false)
                 }
+                refreshButtons()
             }
-        }.start()
-    }
-
-    private fun captureFrame() {
-        val capture = imageCapture ?: run {
-            stateText.text = "La cámara todavía no está lista."
-            return
         }
-
-        captureButton.isEnabled = false
-        stateText.text = "Capturando…"
-
-        val file = latestCaptureFile()
-        val options = ImageCapture.OutputFileOptions.Builder(file).build()
-
-        capture.takePicture(
-            options,
-            ContextCompat.getMainExecutor(this),
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                    stateText.text = "Imagen capturada. Analizando…"
-                    NexoActionLog.add(this@VisionActivity, "Vision", "Fotograma capturado localmente")
-                    analyzeCapturedFrame(file)
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    val message = "No pude capturar la imagen."
-                    stateText.text = message
-                    captureButton.isEnabled = true
-                    cleanupCapturedFile(file)
-                    speakAnalysisResult(message)
-                    NexoActionLog.add(
-                        this@VisionActivity,
-                        "Vision",
-                        "Error de captura CameraX",
-                        false
-                    )
-                }
-            }
-        )
     }
+
+    private fun resetPhoto() {
+        photoView.setImageDrawable(null)
+        photoView.visibility = View.GONE
+        previewView.visibility = View.VISIBLE
+        stagedPhoto?.recycle()
+        stagedPhoto = null
+        refreshButtons()
+    }
+
+    private fun refreshButtons() {
+        val hasPhoto = stagedPhoto != null
+        captureButton.isEnabled = imageCapture != null && !hasPhoto && request == null
+        captureButton.visibility = if (hasPhoto) View.GONE else View.VISIBLE
+        sendButton.visibility = if (hasPhoto) View.VISIBLE else View.GONE
+        discardButton.visibility = if (hasPhoto) View.VISIBLE else View.GONE
+        modeButton.isEnabled = request == null
+    }
+
+    override fun onStop() {
+        generation++
+        request?.cancel()
+        request = null
+        provider?.unbindAll()
+        imageCapture = null
+        tts?.stop()
+        if (::photoView.isInitialized) {
+            resetPhoto()
+            resultCard.visibility = View.GONE
+            resultText.text = ""
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
-        cleanupCapturedFile(latestCaptureFile())
         tts?.stop()
         tts?.shutdown()
         tts = null
+        // Finish queued cleanup without blocking the UI or interrupting bitmap disposal.
+        worker.shutdown()
         super.onDestroy()
     }
 }

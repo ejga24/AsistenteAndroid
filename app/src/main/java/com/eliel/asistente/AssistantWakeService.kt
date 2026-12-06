@@ -16,10 +16,10 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -35,6 +35,7 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_COMMAND_ACCEPTED = "com.eliel.asistente.COMMAND_ACCEPTED"
         const val EXTRA_VOICE_COMMAND = "voice_command"
         const val EXTRA_COMMAND_TOKEN = "voice_command_token"
+        const val EXTRA_BACKGROUND_LISTEN = "start_background_listen"
 
         private const val CHANNEL_ID = "nexo_wake_channel"
         private const val NOTIFICATION_ID = 2001
@@ -44,8 +45,14 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
     private val listenHandler = Handler(Looper.getMainLooper())
     private val commandWindowHandler = Handler(Looper.getMainLooper())
     private val ackHandler = Handler(Looper.getMainLooper())
+    private val captureHandler = Handler(Looper.getMainLooper())
+    private val greetingHandler = Handler(Looper.getMainLooper())
+    private lateinit var speechBackend: NexoSpeechBackend
     private var speechRecognizer: SpeechRecognizer? = null
-    private lateinit var speechIntent: Intent
+    private var recognizerLocale: String? = null
+    private var speechEndedAt: Long? = null
+    private var greetingSequence = 0
+    private var activeGreeting: String? = null
 
     private var shouldListen = false
     private var isListening = false
@@ -58,7 +65,6 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
     private var duckedMusicVolume: Int? = null
     private var wakeTts: TextToSpeech? = null
     private var wakeTtsReady = false
-    private val wakeWord = NexoWakeConfig.WAKE_WORD
 
     override fun onCreate() {
         super.onCreate()
@@ -91,8 +97,8 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
             return
         }
 
+        speechBackend = NexoSpeechBackend(this).also { it.preflight() }
         wakeTts = TextToSpeech(this, this)
-        setupRecognizer()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -120,9 +126,8 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
                 return START_NOT_STICKY
             }
             ACTION_PAUSE_LISTENING -> {
-                restoreMediaVolume()
                 shouldListen = false
-                cancelRecognition()
+                abandonVoiceCycle()
             }
             ACTION_RESUME_LISTENING, ACTION_START, null -> {
                 if (!NexoVoiceState.isEnabled(this)) {
@@ -130,8 +135,9 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                shouldListen = true
-                scheduleListening(350)
+                shouldListen = intent?.action != ACTION_START ||
+                    intent?.getBooleanExtra(EXTRA_BACKGROUND_LISTEN, true) != false
+                if (shouldListen) scheduleListening(180) else abandonVoiceCycle()
             }
         }
         return START_NOT_STICKY
@@ -190,7 +196,7 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
             )
             .setContentText(
                 if (pendingVoiceCommand.isNullOrBlank()) {
-                    "Di “NEXO” para activarlo. · motor compatible"
+                    "Di “NEXO” para activarlo cuando no haya música."
                 } else {
                     "Toca para continuar la orden de forma segura."
                 }
@@ -224,43 +230,48 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun setupRecognizer() {
-        speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-PA")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 450L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
-        }
+    private fun recognizerForCycle(): SpeechRecognizer? {
+        if (!::speechBackend.isInitialized) return null
+        val desiredLocale = speechBackend.desiredLocale
+        val current = speechRecognizer
+        if (current != null && recognizerLocale == desiredLocale) return current
+        releaseRecognizer()
+        val created = speechBackend.create(desiredLocale)
+        val locale = if (created != null) desiredLocale else null
+        val recognizer = created ?: (if (desiredLocale != null) speechBackend.create(null) else null) ?: return null
+        recognizerLocale = locale
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+                fun active(): Boolean =
+                    speechRecognizer === recognizer && shouldListen && isListening
 
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
-            recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    isListening = true
-                    recognitionErrorStreak = 0
-                    NexoRuntimeState.clearIssue(this@AssistantWakeService, "Voice Core")
-                    if (!waitingForCommand) {
-                        MiaAccessibilityService.showNexoVoiceOverlay("ready")
-                    }
+                    if (!active()) return
+                    MiaAccessibilityService.showNexoVoiceOverlay(if (waitingForCommand) "listening" else "ready")
                 }
 
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(rmsdB: Float) {
                     // Audio levels are only displayed after the wake phrase; no pre-wake overlay.
-                    if (waitingForCommand) {
+                    if (active() && waitingForCommand) {
                         MiaAccessibilityService.updateNexoAudioLevel(
                             ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                         )
                     }
                 }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
+                override fun onEndOfSpeech() {
+                    if (active()) speechEndedAt = SystemClock.elapsedRealtime()
+                }
 
                 override fun onError(error: Int) {
-                    isListening = false
-                    if (!shouldListen) return
+                    if (!active()) return
+                    finishCapture()
+                    if (speechBackend.fallBackIfNeeded(locale, error)) {
+                        releaseRecognizer()
+                        scheduleListening(180)
+                        return
+                    }
 
                     recognitionErrorStreak = (recognitionErrorStreak + 1).coerceAtMost(6)
 
@@ -307,48 +318,39 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onResults(results: Bundle?) {
-                    isListening = false
+                    if (!active()) return
+                    finishCapture()
                     recognitionErrorStreak = 0
+                    speechBackend.recordSuccess()
+                    NexoRuntimeState.clearIssue(this@AssistantWakeService, "Voice Core")
                     val spoken = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
                         ?.trim()
 
                     if (!spoken.isNullOrBlank()) {
-                        processSpeech(spoken)
+                        processSpeech(spoken, locale)
                     } else {
                         scheduleListening(400)
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
-                    // Wake-only partial results can react promptly to a softly spoken
-                    // activation phrase. Commands still require finalized results.
-                    if (!shouldListen || pendingCommand != null) return
+                    if (!active() || pendingCommand != null) return
                     val partial = partialResults
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()?.trim().orEmpty()
                     if (partial.isBlank()) return
-                    if (waitingForCommand) {
+                    // Show responsiveness without talking over a one-shot command such as
+                    // “Oye NEXO, abre Waze.” Only final results open a command window.
+                    if (waitingForCommand || NexoWakePhrase.extract(normalize(partial)).found) {
                         MiaAccessibilityService.showNexoVoiceOverlay("listening")
-                    } else {
-                        val wake = NexoWakePhrase.extract(normalize(partial))
-                        if (wake.found && wake.command.isBlank()) {
-                            // Activate on a confirmed wake phrase without waiting for the
-                            // recognizer to time out. Never execute partial commands.
-                            waitingForCommand = true
-                            playWakeTone()
-                            wakeScreenForNexo()
-                            duckMediaForCommand()
-                            sayDimeAndListen()
-                        } else if (wake.found) {
-                            MiaAccessibilityService.showNexoVoiceOverlay("listening")
-                        }
                     }
                 }
+
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
-        }
+        return recognizer
     }
 
     override fun onInit(status: Int) {
@@ -366,43 +368,32 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
             ).firstOrNull()
             if (preferred != null) wakeTts?.voice = preferred
             wakeTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {
-                    if (utteranceId == "nexo_dime") {
-                        MiaAccessibilityService.showNexoVoiceOverlay("activated")
-                    }
-                }
+                override fun onStart(utteranceId: String?) = Unit
 
                 override fun onDone(utteranceId: String?) {
-                    if (utteranceId != "nexo_dime") return
-                    handler.post {
-                        if (waitingForCommand && shouldListen) {
-                            MiaAccessibilityService.showNexoVoiceOverlay("listening")
-                            scheduleListening(80)
-                            // The command timeout starts when the microphone can listen,
-                            // never while NEXO is still saying its greeting.
-                            commandWindowHandler.removeCallbacksAndMessages(null)
-                            commandWindowHandler.postDelayed({
-                                if (waitingForCommand) {
-                                    waitingForCommand = false
-                                    pendingCommand = null
-                                    restoreMediaVolume()
-                                    MiaAccessibilityService.showNexoVoiceOverlay("ready")
-                                    scheduleListening(250)
-                                }
-                            }, 9000)
-                        }
-                    }
+                    handler.post { completeGreeting(utteranceId) }
                 }
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
-                    if (utteranceId != "nexo_dime") return
-                    handler.post {
-                        if (waitingForCommand && shouldListen) scheduleListening(80)
-                    }
+                    handler.post { completeGreeting(utteranceId) }
                 }
             })
         }
+    }
+
+    private fun completeGreeting(id: String?) {
+        if (id == null || id != activeGreeting) return
+        activeGreeting = null
+        greetingHandler.removeCallbacksAndMessages(null)
+        if (!waitingForCommand || !shouldListen) return
+        scheduleListening(NexoVoiceTiming.AFTER_GREETING_MS)
+        // The clock starts after “Dime,” including TTS-not-ready/error fallback.
+        commandWindowHandler.removeCallbacksAndMessages(null)
+        commandWindowHandler.postDelayed({
+            abandonVoiceCycle()
+            scheduleListening(180)
+        }, NexoVoiceTiming.COMMAND_WINDOW_MS)
     }
 
     private fun wakeScreenForNexo() {
@@ -424,41 +415,48 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
     private fun sayDimeAndListen() {
         cancelRecognition()
         MiaAccessibilityService.showNexoVoiceOverlay("activated")
-        if (!wakeTtsReady) {
-            MiaAccessibilityService.showNexoVoiceOverlay("listening")
-            scheduleListening(80)
+        val id = "nexo_dime_${++greetingSequence}"
+        activeGreeting = id
+        val result = if (wakeTtsReady) {
+            runCatching { wakeTts?.speak("Dime", TextToSpeech.QUEUE_FLUSH, null, id) }.getOrNull()
+        } else null
+        if (result != TextToSpeech.SUCCESS) {
+            completeGreeting(id)
             return
         }
-        // Recognition restarts only from UtteranceProgressListener.onDone().
-        // This prevents NEXO from hearing its own greeting or opening the mic too late.
-        wakeTts?.speak("Dime", TextToSpeech.QUEUE_FLUSH, null, "nexo_dime")
+        greetingHandler.postDelayed({
+            if (activeGreeting == id) {
+                wakeTts?.stop()
+                completeGreeting(id)
+            }
+        }, NexoVoiceTiming.GREETING_TIMEOUT_MS)
     }
 
-    private fun processSpeech(raw: String) {
+    private fun processSpeech(raw: String, locale: String?) {
         val normalized = normalize(raw)
+        val wake = NexoWakePhrase.extract(normalized)
 
         if (waitingForCommand) {
-            waitingForCommand = false
-            commandWindowHandler.removeCallbacksAndMessages(null)
-
-            val command = normalized.trim()
+            val command = if (wake.found) wake.command else normalized.trim()
             if (command.isBlank()) {
-                pendingCommand = null
-                scheduleListening(250)
+                scheduleListening(180)
                 return
             }
-
+            waitingForCommand = false
+            commandWindowHandler.removeCallbacksAndMessages(null)
+            NexoVoiceTrace.record("Segundo plano", locale, speechEndedAt)
             pendingCommand = command
-            handler.postDelayed({ launchPendingCommand() }, 80)
+            handler.post(::launchPendingCommand)
             return
         }
 
-        val wake = NexoWakePhrase.extract(normalized)
         if (!wake.found) {
-            scheduleListening(250)
+            MiaAccessibilityService.showNexoVoiceOverlay("ready")
+            scheduleListening(180)
             return
         }
 
+        NexoVoiceTrace.record("Segundo plano", locale, speechEndedAt)
         playWakeTone()
         wakeScreenForNexo()
         duckMediaForCommand()
@@ -468,10 +466,9 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
             waitingForCommand = true
             pendingCommand = null
             sayDimeAndListen()
-
         } else {
             pendingCommand = wake.command
-            handler.postDelayed({ launchPendingCommand() }, 120)
+            handler.post(::launchPendingCommand)
         }
     }
 
@@ -482,6 +479,7 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
         }
         val commandToken = NexoCommandAuth.issue(this) ?: run {
             pendingCommand = null
+            restoreMediaVolume()
             NexoRuntimeState.markIssue(
                 this,
                 "Voice Core",
@@ -575,7 +573,7 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startListening() {
-        if (!shouldListen || isListening) return
+        if (!shouldListen || isListening || activeGreeting != null || pendingCommand != null) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return
         }
@@ -586,26 +584,65 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
         // of continuously reopening the recognizer over it.
         val audio = getSystemService(AUDIO_SERVICE) as AudioManager
         if (!waitingForCommand && audio.isMusicActive) {
-            scheduleListening(1800)
+            scheduleListening(NexoVoiceTiming.MEDIA_RETRY_MS)
             return
         }
 
+        val recognizer = recognizerForCycle() ?: run {
+            scheduleListening(700)
+            return
+        }
         try {
+            speechEndedAt = null
             isListening = true
-            speechRecognizer?.startListening(speechIntent)
+            recognizer.startListening(NexoSpeechBackend.intentFor(recognizerLocale))
+            captureHandler.removeCallbacksAndMessages(null)
+            captureHandler.postDelayed({
+                if (speechRecognizer === recognizer && isListening) {
+                    speechBackend.fallBackIfNeeded(recognizerLocale, SpeechRecognizer.ERROR_SERVER)
+                    cancelRecognition()
+                    scheduleListening(350)
+                }
+            }, NexoVoiceTiming.CAPTURE_WATCHDOG_MS)
         } catch (_: Exception) {
-            isListening = false
+            speechBackend.fallBackIfNeeded(recognizerLocale, SpeechRecognizer.ERROR_CLIENT)
+            cancelRecognition()
             scheduleListening(700)
         }
     }
 
-    private fun cancelRecognition() {
-        if (!isListening) return
-        try {
-            speechRecognizer?.cancel()
-        } catch (_: Exception) {
-        }
+    private fun finishCapture() {
         isListening = false
+        captureHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun releaseRecognizer() {
+        val old = speechRecognizer
+        speechRecognizer = null
+        recognizerLocale = null
+        runCatching { old?.destroy() }
+    }
+
+    private fun cancelRecognition() {
+        val wasListening = isListening
+        finishCapture()
+        // Destroying an interrupted recognizer invalidates its listener identity.
+        // A late final callback cannot be interpreted as the next command.
+        if (wasListening) releaseRecognizer()
+    }
+
+    private fun abandonVoiceCycle() {
+        val wasInCommandWindow = waitingForCommand || activeGreeting != null
+        listenHandler.removeCallbacksAndMessages(null)
+        commandWindowHandler.removeCallbacksAndMessages(null)
+        greetingHandler.removeCallbacksAndMessages(null)
+        if (activeGreeting != null) wakeTts?.stop()
+        activeGreeting = null
+        waitingForCommand = false
+        pendingCommand = null
+        cancelRecognition()
+        restoreMediaVolume()
+        if (wasInCommandWindow) MiaAccessibilityService.showNexoVoiceOverlay("ready")
     }
 
     private fun normalize(value: String): String = value.lowercase(Locale.getDefault())
@@ -620,7 +657,10 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
         listenHandler.removeCallbacksAndMessages(null)
         commandWindowHandler.removeCallbacksAndMessages(null)
         ackHandler.removeCallbacksAndMessages(null)
-        speechRecognizer?.destroy()
+        captureHandler.removeCallbacksAndMessages(null)
+        greetingHandler.removeCallbacksAndMessages(null)
+        releaseRecognizer()
+        if (::speechBackend.isInitialized) speechBackend.close()
         wakeTts?.stop()
         wakeTts?.shutdown()
         wakeTts = null

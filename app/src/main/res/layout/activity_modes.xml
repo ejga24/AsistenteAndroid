@@ -1,107 +1,187 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/nexo_bg">
-
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true" android:background="@color/nexo_bg">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="@dimen/nexo_page_padding">
-
-        <TextView
-            style="@style/Nexo.Text.H1"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Modes" />
-
-        <TextView
-            style="@style/Nexo.Text.BodyMuted"
+        <LinearLayout
+            android:id="@+id/modeProfiles"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Perfiles de comportamiento para adaptar NEXO al contexto."
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="20dp" />
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/nexo_surface"
-            app:cardCornerRadius="@dimen/nexo_card_radius"
-            app:cardElevation="0dp"
-            app:strokeColor="@color/nexo_outline"
-            app:strokeWidth="1dp"
-            android:layout_marginBottom="16dp">
-
-            <LinearLayout
+            android:orientation="vertical">
+            <TextView
+                style="@style/Nexo.Text.H1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="20dp">
-
-                <TextView
-                    style="@style/Nexo.Text.SectionAccent"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="ESTADO" />
-
-                <TextView
-                    android:id="@+id/currentModeText"
-                    style="@style/Nexo.Text.H1"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Modo actual · Normal"
-                    android:layout_marginTop="8dp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <TextView
-            style="@style/Nexo.Text.Section"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="DISPONIBLES"
-            android:layout_marginBottom="10dp" />
-
-        <com.google.android.material.button.MaterialButton
-            style="@style/Nexo.Button.Secondary"
-            android:id="@+id/modeNormalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Normal · comportamiento general"
-            android:layout_marginBottom="9dp" />
-
-        <com.google.android.material.button.MaterialButton
-            style="@style/Nexo.Button"
-            android:id="@+id/modeCarButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Carro · pantalla activa y manos libres"
-            android:layout_marginBottom="18dp" />
-
-        <TextView
-            style="@style/Nexo.Text.Section"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="EN PREPARACIÓN"
-            android:layout_marginBottom="10dp" />
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardBackgroundColor="@color/nexo_surface_alt"
-            app:cardCornerRadius="@dimen/nexo_card_radius"
-            app:cardElevation="0dp"
-            app:strokeColor="@color/nexo_outline"
-            app:strokeWidth="1dp">
-
+                android:text="@string/nexo_modes_title" />
             <TextView
                 style="@style/Nexo.Text.BodyMuted"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:padding="18dp"
-                android:text="Casa · Trabajo · Kiosco&#10;&#10;Ya forman parte de la arquitectura, pero permanecerán desactivados hasta que cada perfil tenga reglas completas y pase QA." />
-        </com.google.android.material.card.MaterialCardView>
+                android:text="@string/nexo_modes_description"
+                android:layout_marginTop="4dp" />
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Nexo.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="18dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="20dp"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/Nexo.Text.SectionAccent"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/nexo_mode_status" />
+                    <TextView
+                        style="@style/Nexo.Text.H1"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/currentModeText"
+                        android:accessibilityLiveRegion="polite"
+                        android:layout_marginTop="8dp" />
+                    <TextView
+                        style="@style/Nexo.Text.BodyMuted"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/activeProfileHint"
+                        android:layout_marginTop="6dp" />
+                    <LinearLayout
+                        android:id="@+id/profileShortcuts"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="vertical">
+                        <TextView
+                            style="@style/Nexo.Text.Section"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/nexo_mode_shortcuts" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/profilePrimary"
+                            style="@style/Nexo.Button"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/profileSecondary"
+                            style="@style/Nexo.Button.Secondary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+            <TextView
+                style="@style/Nexo.Text.Section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_choose"
+                android:layout_marginBottom="8dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/modeNormalButton"
+                style="@style/Nexo.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_normal" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/modeCarButton"
+                style="@style/Nexo.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_car" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/modeHomeButton"
+                style="@style/Nexo.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_home" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/modeWorkButton"
+                style="@style/Nexo.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_work" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/modeKioskButton"
+                style="@style/Nexo.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_kiosk" />
+            <com.google.android.material.card.MaterialCardView
+                style="@style/Nexo.Card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:layout_marginBottom="18dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="20dp"
+                    android:orientation="vertical">
+                    <TextView
+                        style="@style/Nexo.Text.SectionAccent"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/nexo_mode_car_section" />
+                    <TextView
+                        style="@style/Nexo.Text.BodyMuted"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:id="@+id/carBluetoothStatus"
+                        android:layout_marginTop="6dp"
+                        android:layout_marginBottom="10dp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/carBluetoothSetup"
+                        style="@style/Nexo.Button"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/nexo_mode_car_configure" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/carBluetoothClear"
+                        style="@style/Nexo.Button.Secondary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/nexo_mode_car_clear"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/kioskPresentation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone">
+            <TextView
+                style="@style/Nexo.Text.Hero"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_kiosk_brand"
+                android:gravity="center" />
+            <TextView
+                style="@style/Nexo.Text.SectionAccent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_kiosk_tag"
+                android:layout_marginTop="4dp"
+                android:gravity="center" />
+            <TextClock
+                style="@style/Nexo.Text.Hero"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/exitKiosk"
+                style="@style/Nexo.Button.Secondary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/nexo_mode_kiosk_exit"
+                android:layout_marginTop="22dp" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

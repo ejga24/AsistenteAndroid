@@ -94,3 +94,14 @@ This is not abandonment of the local hotword goal. It is a staged release decisi
 1. RC1 validates real microphone/background behavior on MagicOS using the safer fallback.
 2. Local KWS remains behind the `NexoWakeEngine` contract.
 3. A local engine becomes default only after pronunciation, battery, false-positive and license gates pass on-device.
+
+## Banco de prueba RC20 — candidato alternativo (06-12-2026)
+
+- [Alpha Cephei](https://alphacephei.com/vosk/models) publica `vosk-model-small-es-0.42`
+  como modelo móvil en español (39 MB) con licencia Apache 2.0.
+- En una prueba local con Vosk 0.3.45, el diccionario contiene «nexo» y «oye» y el motor
+  inicializa una gramática restringida con «oye nexo», «nexo» y un resultado desconocido.
+  Esto verifica vocabulario y carga, no aciertos de voz, falsos positivos, batería ni Bluetooth.
+- No se incluyó el modelo ni se cambió el motor de escucha permanente en RC20. El siguiente ensayo
+  compara ambos motores con el mismo micrófono y audio activo, sin enviar audio de activación ni
+  habilitarlo por defecto antes de superar las pruebas en HONOR y validar los avisos de licencia.

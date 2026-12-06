@@ -6,8 +6,10 @@ data class NexoWakeMatch(
 )
 
 object NexoWakePhrase {
+    // Only a direct address starts a cycle. Incidental mentions of the name, or
+    // a recognizer's partial command, must not execute anything.
     private val pattern = Regex(
-        """(^|[\s,.:;!?¿¡-])nexo(?=$|[\s,.:;!?¿¡-])""",
+        """^\s*[¿¡"“]*(?:(?:oye|hola|hey)[\s,.:;!?¿¡-]+)?nexo(?=$|[\s,.:;!?¿¡-])""",
         setOf(RegexOption.IGNORE_CASE)
     )
 

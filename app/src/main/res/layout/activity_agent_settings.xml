@@ -59,7 +59,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Las solicitudes complejas y las capturas de Vision se envían al motor configurado solo cuando usas esas capacidades. NEXO solicita no almacenar esas respuestas."
+                    android:text="Las solicitudes complejas se envían a Gemini; Vision pide autorización para enviar cada captura. La memoria local no sale del dispositivo."
                     style="@style/Nexo.Text.BodyMuted"
                     android:layout_marginBottom="16dp" />
 
@@ -124,5 +124,60 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Desconectar credencial" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            app:cardBackgroundColor="@color/nexo_surface"
+            app:cardCornerRadius="@dimen/nexo_card_radius"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/nexo_outline"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="20dp">
+
+                <TextView
+                    style="@style/Nexo.Text.SectionAccent"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="MEMORIA LOCAL" />
+
+                <TextView
+                    style="@style/Nexo.Text.BodyMuted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Recuerda por hasta 24 horas solo la última aplicación compatible que abriste con NEXO. No guarda audio, transcripciones, búsquedas ni contactos. No envía esta memoria a Gemini." />
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/localContextToggle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:saveEnabled="false"
+                    android:text="Recordar mi última aplicación"
+                    android:textColor="@color/nexo_text" />
+
+                <TextView
+                    android:id="@+id/localContextDetails"
+                    style="@style/Nexo.Text.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite"
+                    android:layout_marginBottom="8dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/localContextClear"
+                    style="@style/Nexo.Button.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Borrar memoria local" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 </ScrollView>

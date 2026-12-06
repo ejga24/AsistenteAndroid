@@ -3,6 +3,7 @@ package com.eliel.asistente
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
@@ -21,6 +22,8 @@ class AgentSettingsActivity : AppCompatActivity() {
         val removeButton = findViewById<Button>(R.id.removeAiButton)
         val testButton = findViewById<Button>(R.id.testAiButton)
         val testStatus = findViewById<TextView>(R.id.aiTestStatus)
+
+        configureLocalContext()
 
         val prefs = getSharedPreferences(MiaAgentPlanner.PREFS, MODE_PRIVATE)
         apiKeyInput.setText("")
@@ -113,5 +116,33 @@ class AgentSettingsActivity : AppCompatActivity() {
             ).show()
             finish()
         }
+    }
+
+    private fun configureLocalContext() {
+        val toggle = findViewById<CompoundButton>(R.id.localContextToggle)
+        val details = findViewById<TextView>(R.id.localContextDetails)
+        val clear = findViewById<Button>(R.id.localContextClear)
+
+        fun render() {
+            val enabled = NexoLocalContext.isEnabled(this)
+            val app = if (enabled) NexoLocalContext.lastOpenedApp(this) else null
+            details.text = when {
+                !enabled -> "Desactivada. NEXO no guarda contexto de tus comandos."
+                app == null -> "Activada · aún no hay una aplicación reciente para recordar."
+                else -> "Aplicación recordada: " + app.label + " · puedes decir «abre la misma app»."
+            }
+            clear.isEnabled = app != null
+        }
+
+        toggle.isChecked = NexoLocalContext.isEnabled(this)
+        toggle.setOnCheckedChangeListener { _, enabled ->
+            NexoLocalContext.setEnabled(this, enabled)
+            render()
+        }
+        clear.setOnClickListener {
+            NexoLocalContext.clear(this)
+            render()
+        }
+        render()
     }
 }

@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.graphics.drawable.GradientDrawable
@@ -19,7 +20,6 @@ import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -46,9 +46,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private lateinit var orbView: android.view.View
     private lateinit var textToSpeech: TextToSpeech
     private var speechRecognizer: SpeechRecognizer? = null
-    private lateinit var speechIntent: Intent
+    private lateinit var speechBackend: NexoSpeechBackend
+    private var recognizerLocale: String? = null
+    private var speechEndedAt: Long? = null
+    private var wakeServicePrimed = false
+    private var greetingSequence = 0
+    private var activeGreeting: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private val voiceListenHandler = Handler(Looper.getMainLooper())
+    private val voiceWatchdogHandler = Handler(Looper.getMainLooper())
+    private val voiceWindowHandler = Handler(Looper.getMainLooper())
+    private val greetingHandler = Handler(Looper.getMainLooper())
     private val planHandler = Handler(Looper.getMainLooper())
     private var planGeneration = 0
 
@@ -92,7 +101,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        val dashboardConfig = resources.configuration
+        val useStackedDashboard = dashboardConfig.fontScale >= 1.3f ||
+            dashboardConfig.screenWidthDp in 1..719
+        setContentView(
+            if (useStackedDashboard) R.layout.nexo_dashboard_stack else R.layout.activity_main
+        )
 
         NexoPlanSessionStore.recoverInterruptedIfNeeded(this)?.let { interrupted ->
             NexoActionLog.add(
@@ -104,6 +118,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         statusText = findViewById(R.id.statusText)
+        androidx.core.view.ViewCompat.setAccessibilityHeading(findViewById(R.id.titleText), true)
         healthText = findViewById(R.id.healthText)
         skillsText = findViewById(R.id.skillsText)
         systemStateText = findViewById(R.id.systemStateText)
@@ -117,6 +132,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         planProgressText = findViewById(R.id.planProgressText)
         planStepsText = findViewById(R.id.planStepsText)
         orbView = findViewById(R.id.orbView)
+        orbView.contentDescription = getString(R.string.nexo_tap_to_talk)
+        orbView.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        orbView.isFocusable = true
+        orbView.setOnClickListener { beginManualVoiceCapture() }
         voiceToggleButton = findViewById(R.id.voiceToggleButton)
         assistantActive = NexoVoiceState.isEnabled(this)
         updateVoiceControl()
@@ -150,6 +169,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
         findViewById<Button>(R.id.modesButton).setOnClickListener {
             startActivity(Intent(this, ModesActivity::class.java))
+        }
+        findViewById<Button>(R.id.nexoAutomationButton).setOnClickListener {
+            startActivity(Intent(this, NexoAutomationActivity::class.java))
         }
         findViewById<Button>(R.id.skillsButton).setOnClickListener {
             startActivity(Intent(this, SkillsActivity::class.java))
@@ -253,22 +275,26 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-PA")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 900L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L)
-        }
+        speechBackend = NexoSpeechBackend(this).also { it.preflight() }
+    }
 
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
-            recognizer.setRecognitionListener(object : RecognitionListener {
+    private fun recognizerForCycle(): SpeechRecognizer? {
+        if (!::speechBackend.isInitialized) return null
+        val desiredLocale = speechBackend.desiredLocale
+        val current = speechRecognizer
+        if (current != null && recognizerLocale == desiredLocale) return current
+        releaseVoiceRecognizer()
+        val created = speechBackend.create(desiredLocale)
+        val locale = if (created != null) desiredLocale else null
+        val recognizer = created ?: (if (desiredLocale != null) speechBackend.create(null) else null) ?: return null
+        recognizerLocale = locale
+        speechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : RecognitionListener {
+                fun active(): Boolean = speechRecognizer === recognizer &&
+                    activityResumed && assistantActive && isListening && !isFinishing && !isDestroyed
+
                 override fun onReadyForSpeech(params: Bundle?) {
-                    isListening = true
-                    foregroundRecognitionErrorStreak = 0
-                    NexoRuntimeState.clearIssue(this@MainActivity, "Voice Core")
+                    if (!active()) return
                     if (waitingForCommand) {
                         statusText.text = "Te escucho…"
                         setOrbListening()
@@ -280,22 +306,36 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onBeginningOfSpeech() {
-                    if (waitingForCommand) {
+                    if (active() && waitingForCommand) {
                         statusText.text = "Escuchando…"
                         setOrbListening()
                     }
                 }
 
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (active() && waitingForCommand) {
+                        (orbView as? NexoFaceView)?.setAudioLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                    }
+                }
+
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() {
-                    statusText.text = "Procesando…"
-                    setOrbProcessing()
+                    if (!active()) return
+                    speechEndedAt = SystemClock.elapsedRealtime()
+                    if (waitingForCommand) {
+                        statusText.text = "Procesando…"
+                        setOrbProcessing()
+                    }
                 }
 
                 override fun onError(error: Int) {
-                    isListening = false
-                    if (!assistantActive || isFinishing || isDestroyed) return
+                    if (!active()) return
+                    finishVoiceCapture()
+                    if (speechBackend.fallBackIfNeeded(locale, error)) {
+                        releaseVoiceRecognizer()
+                        scheduleListening(180)
+                        return
+                    }
 
                     foregroundRecognitionErrorStreak =
                         (foregroundRecognitionErrorStreak + 1).coerceAtMost(6)
@@ -348,8 +388,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onResults(results: Bundle?) {
-                    isListening = false
+                    if (!active()) return
+                    finishVoiceCapture()
                     foregroundRecognitionErrorStreak = 0
+                    speechBackend.recordSuccess()
+                    NexoRuntimeState.clearIssue(this@MainActivity, "Voice Core")
                     val spoken = results
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
@@ -360,23 +403,29 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         setOrbListening()
                         scheduleListening(220)
                     } else {
-                        processRecognizedSpeech(spoken)
+                        processRecognizedSpeech(spoken, locale)
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (!active()) return
                     val partial = partialResults
                         ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull()
                         ?.trim()
-                    if (!partial.isNullOrBlank() && waitingForCommand) {
-                        statusText.text = "Escuchando: $partial"
+                    if (!partial.isNullOrBlank()) {
+                        if (waitingForCommand) {
+                            statusText.text = "Escuchando: $partial"
+                        } else if (NexoWakePhrase.extract(normalize(partial)).found) {
+                            statusText.text = "Te escucho…"
+                            setOrbListening()
+                        }
                     }
                 }
 
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
-        }
+        return recognizer
     }
 
     override fun onInit(status: Int) {
@@ -399,27 +448,41 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         textToSpeech.setPitch(1.05f)
         textToSpeech.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                isSpeaking = true
+                runOnUiThread {
+                    if (utteranceId?.startsWith("main_nexo_dime_") != true ||
+                        utteranceId == activeGreeting) isSpeaking = true
+                }
             }
 
             override fun onDone(utteranceId: String?) {
-                runOnUiThread {
-                    isSpeaking = false
-                    finishSpeechCycle()
-                }
+                runOnUiThread { completeVoiceUtterance(utteranceId) }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                runOnUiThread {
-                    isSpeaking = false
-                    finishSpeechCycle()
-                }
+                runOnUiThread { completeVoiceUtterance(utteranceId) }
             }
         })
 
         statusText.text = "Listo. Estoy escuchando."
         ensureMicPermissionAndListen()
+    }
+
+    private var modeSubscription: AutoCloseable? = null
+
+    override fun onStart() {
+        super.onStart()
+        NexoCarBluetooth.reconcileBoot(this)
+        modeSubscription = NexoModeManager.observe(this) { mode ->
+            NexoModeManager.applyWindowProfile(this, mode)
+            refreshSystemOverview()
+        }
+    }
+
+    override fun onStop() {
+        modeSubscription?.close()
+        modeSubscription = null
+        super.onStop()
     }
 
     override fun onResume() {
@@ -479,6 +542,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onPause() {
         activityResumed = false
+        voiceListenHandler.removeCallbacksAndMessages(null)
+        abandonForegroundGreeting()
         stopListening()
         if (assistantActive &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -500,6 +565,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun setVoiceActive(enabled: Boolean, speak: Boolean) {
         assistantActive = enabled
         NexoVoiceState.setEnabled(this, enabled)
+        wakeServicePrimed = false
         updateVoiceControl()
 
         if (enabled) {
@@ -508,7 +574,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             scheduleListening(180)
             if (speak) respond("Escucha activada.")
         } else {
-            waitingForCommand = false
+            abandonForegroundGreeting()
             stopListening()
             stopService(Intent(this, AssistantWakeService::class.java))
             statusText.text = "Escucha pausada."
@@ -527,14 +593,16 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun safeStartWakeService() {
-        if (!assistantActive) return
+        if (!assistantActive || wakeServicePrimed) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
 
         try {
             val serviceIntent = Intent(this, AssistantWakeService::class.java).apply {
                 action = AssistantWakeService.ACTION_START
+                putExtra(AssistantWakeService.EXTRA_BACKGROUND_LISTEN, !activityResumed)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
+            wakeServicePrimed = true
         } catch (_: Exception) {
             statusText.text = "NEXO está listo. La escucha en segundo plano se activará cuando Android lo permita."
         }
@@ -578,7 +646,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        handler.postDelayed({
+        voiceListenHandler.removeCallbacksAndMessages(null)
+        voiceListenHandler.postDelayed({
             if (activityResumed && !planActive) {
                 ensureMicPermissionAndListen()
             }
@@ -586,31 +655,124 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startVoiceRecognition() {
-        if (!assistantActive || isListening || isSpeaking) return
-        val recognizer = speechRecognizer ?: return
+        if (!assistantActive || !activityResumed || isListening || isSpeaking || activeGreeting != null) return
+        if (!waitingForCommand && isMediaPlaying()) {
+            statusText.text = getString(R.string.nexo_voice_media_protection)
+            setOrbIdle()
+            scheduleListening(NexoVoiceTiming.MEDIA_RETRY_MS)
+            return
+        }
+        val recognizer = recognizerForCycle() ?: run {
+            statusText.text = "El reconocimiento de voz no está disponible."
+            return
+        }
 
         try {
+            speechEndedAt = null
             isListening = true
-            statusText.text = "Te escucho…"
-            recognizer.startListening(speechIntent)
-        } catch (e: Exception) {
-            isListening = false
+            recognizer.startListening(NexoSpeechBackend.intentFor(recognizerLocale))
+            voiceWatchdogHandler.removeCallbacksAndMessages(null)
+            voiceWatchdogHandler.postDelayed({
+                if (speechRecognizer === recognizer && isListening) {
+                    speechBackend.fallBackIfNeeded(recognizerLocale, SpeechRecognizer.ERROR_SERVER)
+                    stopListening()
+                    scheduleListening(300)
+                }
+            }, NexoVoiceTiming.CAPTURE_WATCHDOG_MS)
+        } catch (_: Exception) {
+            speechBackend.fallBackIfNeeded(recognizerLocale, SpeechRecognizer.ERROR_CLIENT)
+            stopListening()
             statusText.text = "Reintentando escucha…"
-            scheduleListening(800)
+            scheduleListening(700)
         }
+    }
+
+    private fun finishVoiceCapture() {
+        isListening = false
+        voiceWatchdogHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun releaseVoiceRecognizer() {
+        val old = speechRecognizer
+        speechRecognizer = null
+        recognizerLocale = null
+        runCatching { old?.destroy() }
     }
 
     private fun stopListening() {
-        if (isListening) {
-            try {
-                speechRecognizer?.cancel()
-            } catch (_: Exception) {
-            }
-            isListening = false
+        val wasListening = isListening
+        finishVoiceCapture()
+        if (wasListening) releaseVoiceRecognizer()
+    }
+
+    private fun abandonForegroundGreeting() {
+        greetingHandler.removeCallbacksAndMessages(null)
+        voiceWindowHandler.removeCallbacksAndMessages(null)
+        if (activeGreeting != null) {
+            activeGreeting = null
+            isSpeaking = false
+            if (::textToSpeech.isInitialized) textToSpeech.stop()
+        }
+        waitingForCommand = false
+    }
+
+    private fun completeVoiceUtterance(utteranceId: String?) {
+        if (utteranceId?.startsWith("main_nexo_dime_") == true) {
+            if (utteranceId != activeGreeting) return
+            completeForegroundGreeting(utteranceId)
+        } else {
+            isSpeaking = false
+            finishSpeechCycle()
         }
     }
 
-    private fun processRecognizedSpeech(raw: String) {
+    private fun isMediaPlaying(): Boolean =
+        (getSystemService(AUDIO_SERVICE) as AudioManager).isMusicActive
+
+    private fun beginManualVoiceCapture() {
+        if (!activityResumed || planActive || isSpeaking) return
+        if (!NexoVoiceState.isEnabled(this)) {
+            statusText.text = getString(R.string.nexo_voice_paused_hint)
+            return
+        }
+        if (isMediaPlaying()) {
+            statusText.text = getString(R.string.nexo_voice_media_protection)
+            return
+        }
+        abandonForegroundGreeting()
+        stopListening()
+        waitingForCommand = true
+        statusText.text = getString(R.string.nexo_voice_preparing_microphone)
+        setOrbActivated()
+        scheduleListening(NexoVoiceTiming.AFTER_GREETING_MS)
+        scheduleForegroundCommandTimeout()
+    }
+
+    private fun scheduleForegroundCommandTimeout() {
+        voiceWindowHandler.removeCallbacksAndMessages(null)
+        voiceWindowHandler.postDelayed({
+            if (waitingForCommand) {
+                waitingForCommand = false
+                stopListening()
+                statusText.text = "Di “NEXO” para activarme."
+                setOrbIdle()
+                scheduleListening(180)
+            }
+        }, NexoVoiceTiming.COMMAND_WINDOW_MS)
+    }
+
+    private fun completeForegroundGreeting(id: String) {
+        if (id != activeGreeting) return
+        activeGreeting = null
+        isSpeaking = false
+        greetingHandler.removeCallbacksAndMessages(null)
+        if (!waitingForCommand || !activityResumed || !assistantActive) return
+        statusText.text = getString(R.string.nexo_voice_preparing_microphone)
+        scheduleListening(NexoVoiceTiming.AFTER_GREETING_MS)
+        scheduleForegroundCommandTimeout()
+    }
+
+    private fun processRecognizedSpeech(raw: String, locale: String?) {
         if (!NexoVoiceState.isEnabled(this)) {
             assistantActive = false
             updateVoiceControl()
@@ -621,53 +783,52 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         val normalized = normalize(raw)
+        val wake = NexoWakePhrase.extract(normalized)
 
         if (waitingForCommand) {
-            waitingForCommand = false
-            val command = normalized
-                .trim()
-                .trimStart(',', '.', ':', ';', '-', ' ')
-
+            val command = if (wake.found) wake.command else normalized.trim().trimStart(',', '.', ':', ';', '-', ' ')
             if (command.isBlank()) {
-                statusText.text = "No escuché una orden."
-                setOrbIdle()
-                scheduleListening(250)
+                scheduleListening(180)
                 return
             }
-
+            waitingForCommand = false
+            voiceWindowHandler.removeCallbacksAndMessages(null)
+            NexoVoiceTrace.record("NEXO abierto", locale, speechEndedAt)
             statusText.text = "Entendido…"
             setOrbProcessing()
             handleCommand(command)
             return
         }
 
-        val wake = NexoWakePhrase.extract(normalized)
         if (!wake.found) {
             statusText.text = "Di “NEXO” para activarme."
             setOrbIdle()
-            scheduleListening(220)
+            scheduleListening(180)
             return
         }
 
+        NexoVoiceTrace.record("NEXO abierto", locale, speechEndedAt)
         playWakeTone()
         setOrbActivated()
 
         if (wake.command.isBlank()) {
             waitingForCommand = true
             statusText.text = "Dime…"
-            setOrbActivated()
-            // respond() keeps the NEXO face visible in speaking state. The existing
-            // TTS onDone callback then calls finishSpeechCycle(), which starts listening.
-            respond("Dime")
-
-            handler.postDelayed({
-                if (waitingForCommand) {
-                    waitingForCommand = false
-                    statusText.text = "Di “NEXO” para activarme."
-                    setOrbIdle()
-                    scheduleListening(250)
-                }
-            }, 6500)
+            val id = "main_nexo_dime_${++greetingSequence}"
+            activeGreeting = id
+            val result = if (speechReady) {
+                runCatching { textToSpeech.speak("Dime", TextToSpeech.QUEUE_FLUSH, null, id) }.getOrNull()
+            } else null
+            if (result != TextToSpeech.SUCCESS) {
+                completeForegroundGreeting(id)
+            } else {
+                greetingHandler.postDelayed({
+                    if (activeGreeting == id) {
+                        textToSpeech.stop()
+                        completeForegroundGreeting(id)
+                    }
+                }, NexoVoiceTiming.GREETING_TIMEOUT_MS)
+            }
             return
         }
 
@@ -709,6 +870,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             return
         }
+        if (NexoLocalContext.isReopenRequest(command)) {
+            if (!requireUnlockedForDirectSensitiveAction()) return
+            val app = NexoLocalContext.lastOpenedApp(this)
+            if (app == null) respond("No tengo una aplicación reciente en la memoria local.")
+            else openPackage(app.packageName, app.label)
+            return
+        }
         val savedPlace = extractSavedPlace(command)
         val youtubeQuery = extractYouTubeQuery(command)
         val spotifyQuery = extractSpotifyQuery(command)
@@ -737,7 +905,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             containsAny(command, "que ves", "qué ves", "mira esto", "analiza esto", "usa vision") -> {
                 if (!requireSkill("vision")) return
                 if (!requireUnlockedForDirectSensitiveAction()) return
-                respondAndThen("Voy a mirar.") {
+                respondAndThen("Abriendo Visión. Confirma si quieres enviar una captura a Gemini.") {
                     startActivity(
                         Intent(this, VisionActivity::class.java).apply {
                             putExtra(VisionActivity.EXTRA_AUTO_ANALYZE, true)
@@ -1181,6 +1349,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 if (launch != null) {
                     NexoActionLog.add(this, "Plan: abrir app", target)
                     startActivity(launch)
+                    launch.component?.packageName?.let { NexoLocalContext.recordOpenedApp(this, it) }
                     continuePlan()
                 } else {
                     failPlanExecution(
@@ -1254,7 +1423,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     return
                 }
 
-                NexoActionLog.add(this, "Plan: Vision", "Capturar y analizar")
+                NexoActionLog.add(this, "Plan: Visión", "Cámara · análisis bajo confirmación")
                 finishPlanSurface()
                 startActivity(
                     Intent(this, VisionActivity::class.java).apply {
@@ -1424,7 +1593,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent != null) {
             NexoActionLog.add(this, "Abrir aplicación", displayName)
-            respondAndThen("Abriendo $displayName") { startActivity(launchIntent) }
+            respondAndThen("Abriendo $displayName") {
+                startActivity(launchIntent)
+                NexoLocalContext.recordOpenedApp(this, packageName)
+            }
         } else {
             NexoActionLog.add(this, "Abrir aplicación", "$displayName no está instalado", false)
             respond("$displayName no está instalado.")
@@ -1569,7 +1741,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             )
         }
         if (canPlayDirectly) {
-            respondAndThen("Reproduciendo $playableQuery en $displayName") {
+            respondAndThen("Enviando la solicitud a $displayName") {
                 startActivity(playIntent)
             }
             return
@@ -1587,16 +1759,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             ).apply { setPackage(packageName) }
         }
 
-        respondAndThen(
-            if (packageName == "com.spotify.music") "Buscando y reproduciendo $playableQuery en Spotify"
-            else "Buscando $playableQuery en $displayName"
-        ) {
-            startActivity(fallbackIntent)
+        if (fallbackIntent.resolveActivity(packageManager) == null) {
+            respondError("No pude abrir la búsqueda en $displayName.")
+            return
         }
+        respondAndThen("Abriendo la búsqueda en $displayName") { startActivity(fallbackIntent) }
     }
 
     private fun requestContactAndOpen(contactName: String) {
-        if (!requireSkill("messaging")) return
+        if (!requireSkill("messaging") || !requireUnlockedForDirectSensitiveAction()) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             openWhatsAppContact(contactName)
         } else {
@@ -1610,46 +1781,46 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             respond("WhatsApp no está instalado.")
             return
         }
-        val phoneNumber = findPhoneNumber(contactName)
-        if (phoneNumber == null) {
-            respond("No encontré el contacto $contactName.")
-            return
-        }
-        val digits = phoneNumber.filter(Char::isDigit).let {
-            if (it.length == 8) "507$it" else it
+        if (!requireUnlockedForDirectSensitiveAction()) return
+        val digits = when (val match = findWhatsAppContact(contactName)) {
+            NexoContactMatch.Result.None -> {
+                respond("No encontré ese contacto.")
+                return
+            }
+            NexoContactMatch.Result.Ambiguous -> {
+                respond("Encontré más de un número. Dime el nombre completo o abre WhatsApp para elegir el número.")
+                return
+            }
+            is NexoContactMatch.Result.Unique -> match.digits
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")).apply {
             setPackage("com.whatsapp")
         }
-        respondAndThen("Abriendo el chat de $contactName en WhatsApp") { startActivity(intent) }
+        respondAndThen("Abriendo WhatsApp. No se ha enviado ningún mensaje.") {
+            if (requireUnlockedForDirectSensitiveAction()) startActivity(intent)
+        }
     }
 
-    private fun findPhoneNumber(contactName: String): String? {
-        val target = normalize(contactName)
+    private fun findWhatsAppContact(contactName: String): NexoContactMatch.Result {
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER
         )
-        var bestMatch: String? = null
-        contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            projection,
-            null,
-            null,
-            null
-        )?.use { cursor ->
-            val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-            val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
-            while (cursor.moveToNext()) {
-                val savedName = cursor.getString(nameIndex) ?: continue
-                val normalizedName = normalize(savedName)
-                if (normalizedName == target) return cursor.getString(numberIndex)
-                if (bestMatch == null && normalizedName.contains(target)) {
-                    bestMatch = cursor.getString(numberIndex)
+        val contacts = mutableListOf<NexoContactMatch.Entry>()
+        try {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0) ?: continue
+                    val phone = cursor.getString(1) ?: continue
+                    contacts += NexoContactMatch.Entry(name, phone)
                 }
             }
+        } catch (_: SecurityException) {
+            return NexoContactMatch.Result.None
         }
-        return bestMatch
+        return NexoContactMatch.resolve(contactName, contacts)
     }
 
     private fun openWazeDestination(destination: String) {
@@ -1943,8 +2114,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         handler.removeCallbacksAndMessages(null)
         planHandler.removeCallbacksAndMessages(null)
-        speechRecognizer?.destroy()
-        speechRecognizer = null
+        voiceListenHandler.removeCallbacksAndMessages(null)
+        voiceWatchdogHandler.removeCallbacksAndMessages(null)
+        abandonForegroundGreeting()
+        releaseVoiceRecognizer()
+        if (::speechBackend.isInitialized) speechBackend.close()
 
         if (::textToSpeech.isInitialized) {
             textToSpeech.stop()
