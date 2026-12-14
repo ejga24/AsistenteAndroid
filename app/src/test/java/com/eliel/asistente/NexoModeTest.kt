@@ -1,5 +1,6 @@
 package com.eliel.asistente
 
+import android.bluetooth.BluetoothAdapter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,6 +19,14 @@ class NexoModeTest {
         assertTrue(NexoModeManager.canSwitchToCar(NexoMode.HOME))
         assertTrue(NexoModeManager.canSwitchToCar(NexoMode.NORMAL))
         assertTrue(NexoModeManager.canSwitchToCar(NexoMode.CAR))
+    }
+
+    @Test fun onlyTurningOffOrOffClearsAutomaticBluetoothState() {
+        assertTrue(NexoCarBluetooth.isRadioGoingOff(BluetoothAdapter.STATE_TURNING_OFF))
+        assertTrue(NexoCarBluetooth.isRadioGoingOff(BluetoothAdapter.STATE_OFF))
+        assertFalse(NexoCarBluetooth.isRadioGoingOff(BluetoothAdapter.STATE_ON))
+        assertFalse(NexoCarBluetooth.isRadioGoingOff(BluetoothAdapter.STATE_TURNING_ON))
+        assertFalse(NexoCarBluetooth.isRadioGoingOff(BluetoothAdapter.ERROR))
     }
 
     @Test fun approvedDeviceMatchesAndGreetsOnlyOncePerConnection() {
