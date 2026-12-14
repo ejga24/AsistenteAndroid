@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
+import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -145,8 +146,11 @@ class VisionActivity : AppCompatActivity() {
             runCatching {
                 val cameraProvider = providerFuture.get()
                 provider = cameraProvider
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val rotation = previewView.display?.rotation ?: Surface.ROTATION_0
+                val preview = Preview.Builder().setTargetRotation(rotation).build()
+                    .also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 val capture = ImageCapture.Builder()
+                    .setTargetRotation(rotation)
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
                 cameraProvider.unbindAll()
@@ -166,6 +170,7 @@ class VisionActivity : AppCompatActivity() {
     private fun takePhoto() {
         val capture = imageCapture ?: return
         if (!usable() || request != null || stagedPhoto != null || !captureButton.isEnabled) return
+        previewView.display?.let { capture.targetRotation = it.rotation }
         captureButton.isEnabled = false
         resultCard.visibility = View.GONE
         resultText.text = ""
