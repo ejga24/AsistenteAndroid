@@ -9,6 +9,9 @@ object NexoVoiceTiming {
     const val GREETING_TIMEOUT_MS = 2_500L
     const val COMMAND_WINDOW_MS = 9_000L
     const val CAPTURE_WATCHDOG_MS = 18_000L
+    // A provider that signalled endpoint but never delivered a final result
+    // must not keep the UI in Processing for the entire capture window.
+    const val FINAL_RESULT_WATCHDOG_MS = 3_000L
     const val MEDIA_RETRY_MS = 1_800L
 
     fun chooseInstalledSpanish(tags: List<String>): String? =
