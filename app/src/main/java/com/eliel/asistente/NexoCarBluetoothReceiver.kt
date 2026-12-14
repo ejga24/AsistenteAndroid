@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -77,7 +78,28 @@ object NexoCarBluetooth {
         NexoCarBluetoothReceiver.dismissNotification(context)
     }
 
+    internal fun resetConnection(context: Context) {
+        prefs(context).edit().remove(KEY_CONNECTED).apply()
+        NexoModeManager.exitAutomaticCarMode(context)
+        NexoCarBluetoothReceiver.dismissNotification(context)
+    }
+
+    internal fun isRadioGoingOff(state: Int): Boolean =
+        state == BluetoothAdapter.STATE_TURNING_OFF || state == BluetoothAdapter.STATE_OFF
+
+    @SuppressLint("MissingPermission")
     fun reconcileBoot(context: Context) {
+        reconcileBootMarker(context)
+        if (selected(context) == null) return
+        val usable = hasPermission(context) && try {
+            context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!usable) resetConnection(context)
+    }
+
+    private fun reconcileBootMarker(context: Context) {
         val prefs = prefs(context)
         val boot = try {
             Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
@@ -85,15 +107,15 @@ object NexoCarBluetooth {
             -1
         }
         if (boot >= 0 && prefs.getInt(KEY_BOOT, -1) != boot) {
-            prefs.edit().putInt(KEY_BOOT, boot).remove(KEY_CONNECTED).apply()
-            NexoModeManager.exitAutomaticCarMode(context)
+            prefs.edit().putInt(KEY_BOOT, boot).apply()
+            resetConnection(context)
         }
     }
 
     internal fun updateConnection(context: Context, address: String, connected: Boolean): Event {
         val selected = selected(context) ?: return Event.IGNORE
         if (selected.address != address) return Event.IGNORE
-        reconcileBoot(context)
+        reconcileBootMarker(context)
         val prefs = prefs(context)
         val event = nextEvent(selected.address, address, prefs.getBoolean(KEY_CONNECTED, false), connected)
         when (event) {
@@ -133,16 +155,37 @@ class NexoCarBluetoothReceiver : BroadcastReceiver() {
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            if (NexoCarBluetooth.isRadioGoingOff(state)) {
+                NexoCarBluetooth.resetConnection(context)
+            }
+            return
+        }
         val connected = when (intent.action) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> true
             BluetoothDevice.ACTION_ACL_DISCONNECTED -> false
             else -> return
         }
-        if (!NexoCarBluetooth.hasPermission(context)) return
+        if (!NexoCarBluetooth.hasPermission(context)) {
+            NexoCarBluetooth.resetConnection(context)
+            return
+        }
         val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
         else intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
         val address = device?.address ?: return
+        if (NexoCarBluetooth.selected(context)?.address != address) return
+        if (connected) {
+            val bonded = try {
+                device.bondState == BluetoothDevice.BOND_BONDED
+            } catch (_: SecurityException) {
+                false
+            }
+            // A rejected event must not leave a false "already connected" marker.
+            if (!bonded || !NexoSkillPolicy.isEnabled(context, "modes") ||
+                !NexoModeManager.canSwitchToCar(NexoModeManager.current(context))) return
+        }
 
         when (NexoCarBluetooth.updateConnection(context, address, connected)) {
             NexoCarBluetooth.Event.IGNORE -> return
@@ -151,13 +194,6 @@ class NexoCarBluetoothReceiver : BroadcastReceiver() {
                 dismissNotification(context)
             }
             NexoCarBluetooth.Event.CONNECTED -> {
-                if (!NexoSkillPolicy.isEnabled(context, "modes")) return
-                val bonded = try {
-                    device.bondState == BluetoothDevice.BOND_BONDED
-                } catch (_: SecurityException) {
-                    false
-                }
-                if (!bonded) return
                 if (!NexoModeManager.enterAutomaticCarMode(context)) return
                 // No automatic app launching, lock bypass, app focus, or volume change.
                 notifyDriver(context)
