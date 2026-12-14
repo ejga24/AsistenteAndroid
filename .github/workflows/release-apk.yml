@@ -4,14 +4,13 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - nexo-agent-v3
-      - nexo/rc20-roadmap
+      - nexo/rc21-roadmap
     paths:
       - 'app/**'
       - '.github/workflows/release-apk.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: nexo-release-${{ github.ref }}
@@ -28,7 +27,7 @@ jobs:
       - name: Validate release branch
         run: |
           case "$GITHUB_REF_NAME" in
-            nexo-agent-v3|nexo/rc20-roadmap) ;;
+            nexo/rc21-roadmap) ;;
             *) echo "Unexpected NEXO branch: $GITHUB_REF_NAME"; exit 1 ;;
           esac
 
@@ -109,8 +108,8 @@ jobs:
           BADGING="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | head -n 1)"
           echo "$BADGING"
           echo "$BADGING" | grep -q "name='com.eliel.asistente'"
-          echo "$BADGING" | grep -q "versionCode='36'"
-          echo "$BADGING" | grep -q "versionName='3.0-rc20'"
+          echo "$BADGING" | grep -q "versionCode='37'"
+          echo "$BADGING" | grep -q "versionName='3.0-rc21'"
           CERT_SHA256="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
           # Public fingerprint of the published RC19 signing certificate.
           test "$CERT_SHA256" = "46adb429a8e7919b151b8a0076dbcbb56bc8b08d45299c55a14ea7aacbfafcaf" || {
@@ -158,19 +157,3 @@ jobs:
           path: app/build/reports/lint-results-release.html
           if-no-files-found: ignore
 
-      - name: Stage RC20 as a draft (release branch only)
-        if: github.ref == 'refs/heads/nexo-agent-v3'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          OUT="app/build/outputs/apk/release"
-          cp "$OUT/app-release.apk" "$OUT/NEXO-RC20.apk"
-          (cd "$OUT" && sha256sum NEXO-RC20.apk > NEXO-RC20.apk.sha256)
-          if gh release view "nexo-rc20" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "RC20 already exists; refusing to replace an existing candidate."
-            exit 1
-          fi
-          gh release create "nexo-rc20" \
-            "$OUT/NEXO-RC20.apk" "$OUT/NEXO-RC20.apk.sha256" "$OUT/NEXO-RC-MANIFEST.txt" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "NEXO RC20" --notes "QA físico pendiente en HONOR Pad X9a." --draft
