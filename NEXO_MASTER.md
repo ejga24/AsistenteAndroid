@@ -550,3 +550,12 @@ Cambios entregados en el candidato:
 | Rutinas | Editor local, recordatorios sin ejecución y envío manual de un evento HTTPS a Home Assistant. | [QA con un servidor autorizado; webhooks genéricos siguen pendientes](NEXO_AUTOMATION_HUB.md). |
 | Visión | Previsualizar y confirmar el envío a Gemini, con modos de descripción, lectura o identificación. | Cámara, rotación y API de Gemini en la tablet. |
 | Accesibilidad | Diseño apilado para ventanas estrechas o fuente ampliada; estados anunciables. | TalkBack y escalas en pantalla física. |
+
+## RC21 — Mejoras pendientes (14-12-2026 · Panamá)
+
+- RC19 continúa intacta; RC21 es candidata separada (versionCode 37).
+- Voz: al finalizar la frase, un proveedor sin resultado final ya no ocupa toda la ventana de captura. Silencio normal no cuenta como fallo; se recupera el reconocedor ocupado o desconectado sin ejecutar resultados parciales. El detector dedicado con música sigue fuera de producción hasta validarlo en la HONOR con audio real.
+- Modo Carro: la desconexión, el apagado de Bluetooth y la pérdida del permiso limpian el estado automático sin abrir Waze o Uber. Probar también audífonos no seleccionados, bloqueo y reconexión.
+- Vision: se establece la orientación de la vista y de cada captura desde la pantalla activa; la confirmación de envío y la eliminación de fotos no cambian.
+- Home Assistant: aceptación HTTP separada de acción observada; no se reenvía sin revisar el intento anterior. La confirmación de efecto es manual. Pendiente prueba con endpoint propio y acción inocua.
+- Validación física: checklist NEXO_QA_RC20.md como base, comparar RC19 y RC21 en la misma tablet. Prioridad: activación y latencia con Spotify, recuperación de voz, permisos y Bluetooth. No declarar estable sin esa validación.
