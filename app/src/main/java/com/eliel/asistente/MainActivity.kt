@@ -322,6 +322,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onEndOfSpeech() {
                     if (!active()) return
                     speechEndedAt = SystemClock.elapsedRealtime()
+                    voiceWatchdogHandler.removeCallbacksAndMessages(null)
+                    voiceWatchdogHandler.postDelayed({
+                        if (active()) {
+                            speechBackend.fallBackIfNeeded(locale, SpeechRecognizer.ERROR_SERVER)
+                            stopListening()
+                            if (waitingForCommand) {
+                                statusText.text = "No recibí el resultado. Te escucho de nuevo…"
+                                setOrbListening()
+                            }
+                            scheduleListening(300)
+                        }
+                    }, NexoVoiceTiming.FINAL_RESULT_WATCHDOG_MS)
                     if (waitingForCommand) {
                         statusText.text = "Procesando…"
                         setOrbProcessing()
@@ -337,8 +349,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         return
                     }
 
+                    val normalSilence = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     foregroundRecognitionErrorStreak =
-                        (foregroundRecognitionErrorStreak + 1).coerceAtMost(6)
+                        if (normalSilence) 0 else (foregroundRecognitionErrorStreak + 1).coerceAtMost(6)
+
+                    // A busy/disconnected provider can stay wedged if we reuse its instance.
+                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                        error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                    ) {
+                        releaseVoiceRecognizer()
+                    }
 
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         assistantActive = false
@@ -370,12 +391,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                             (500L * foregroundRecognitionErrorStreak).coerceAtMost(3000L)
                     }
 
-                    if (foregroundRecognitionErrorStreak >= 4 &&
-                        error !in setOf(
-                            SpeechRecognizer.ERROR_NO_MATCH,
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                        )
-                    ) {
+                    if (foregroundRecognitionErrorStreak >= 4) {
                         NexoRuntimeState.markIssue(
                             this@MainActivity,
                             "Voice Core",
