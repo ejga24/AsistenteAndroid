@@ -59,5 +59,12 @@
             android:layout_marginTop="10dp"
             android:accessibilityLiveRegion="polite"
             android:visibility="gone" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/nexoWebhookVerify"
+            style="@style/Nexo.Button.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Registrar lo que observé"
+            android:visibility="gone" />
     </LinearLayout>
 </ScrollView>
