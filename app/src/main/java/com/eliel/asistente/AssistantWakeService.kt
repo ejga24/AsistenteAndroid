@@ -261,7 +261,17 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
                 }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() {
-                    if (active()) speechEndedAt = SystemClock.elapsedRealtime()
+                    if (!active()) return
+                    speechEndedAt = SystemClock.elapsedRealtime()
+                    captureHandler.removeCallbacksAndMessages(null)
+                    captureHandler.postDelayed({
+                        if (active()) {
+                            speechBackend.fallBackIfNeeded(locale, SpeechRecognizer.ERROR_SERVER)
+                            cancelRecognition()
+                            if (waitingForCommand) MiaAccessibilityService.showNexoVoiceOverlay("listening")
+                            scheduleListening(350)
+                        }
+                    }, NexoVoiceTiming.FINAL_RESULT_WATCHDOG_MS)
                 }
 
                 override fun onError(error: Int) {
@@ -273,7 +283,17 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
                         return
                     }
 
-                    recognitionErrorStreak = (recognitionErrorStreak + 1).coerceAtMost(6)
+                    val normalSilence = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    recognitionErrorStreak =
+                        if (normalSilence) 0 else (recognitionErrorStreak + 1).coerceAtMost(6)
+
+                    // A busy/disconnected provider can stay wedged if we reuse its instance.
+                    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                        error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                    ) {
+                        releaseRecognizer()
+                    }
 
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         NexoRuntimeState.markIssue(
@@ -301,12 +321,7 @@ class AssistantWakeService : Service(), TextToSpeech.OnInitListener {
                         else -> (700L * recognitionErrorStreak).coerceAtMost(4200L)
                     }
 
-                    if (recognitionErrorStreak >= 4 &&
-                        error !in setOf(
-                            SpeechRecognizer.ERROR_NO_MATCH,
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                        )
-                    ) {
+                    if (recognitionErrorStreak >= 4) {
                         NexoRuntimeState.markIssue(
                             this@AssistantWakeService,
                             "Voice Core",
